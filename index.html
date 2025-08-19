@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SVG 点击取坐标 Demo</title>
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; margin: 0; padding: 16px; }
+    #wrap { max-width: 1000px; margin: 0 auto; }
+    /* 让 SVG 响应式 */
+    #wrap svg { width: 100%; height: auto; display: block; }
+    .hotspot { fill: #e53935; opacity: 0.9; }
+    .hotspot-label { font-size: 14px; fill: #222; user-select: none; dominant-baseline: middle; }
+    .coords { margin-top: 12px; padding: 8px; background: #f6f6f6; border: 1px solid #e5e5e5; }
+    .hint { color: #666; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div id="wrap">
+    <h1>点击 SVG 获取坐标并添加点</h1>
+    <p class="hint">点击地图任意位置，会在点击处添加一个点，并在控制台输出 cx, cy（SVG 内坐标）。</p>
+    <div id="svg-container" aria-busy="true">正在加载 map.svg…</div>
+    <div class="coords" id="coordBox">坐标：—</div>
+  </div>
+
+  <script>
+    // 1) 动态加载本地 map.svg 并内联到 DOM（确保能访问到 <svg> 节点）
+    const container = document.getElementById('svg-container');
+    const coordBox  = document.getElementById('coordBox');
+
+    fetch('map.svg')
+      .then(r => {
+        if (!r.ok) throw new Error('加载 map.svg 失败：' + r.status);
+        return r.text();
+      })
+      .then(svgText => {
+        container.innerHTML = svgText.trim();
+        const svg = container.querySelector('svg');
+        if (!svg) throw new Error('map.svg 内未找到 <svg> 节点');
+
+        // 给 SVG 一个可选的 ID，方便调试
+        svg.id = svg.id || 'map';
+
+        // 2) 点击事件：把屏幕像素坐标 -> SVG 内坐标
+        svg.addEventListener('click', function (evt) {
+          // 支持触摸事件
+          const pointLike = (evt.touches && evt.touches[0]) ? evt.touches[0] : evt;
+
+          const pt = svg.createSVGPoint();
+          pt.x = pointLike.clientX;
+          pt.y = pointLike.clientY;
+
+          // 转换到 SVG 坐标系（与缩放无关）
+          const svgPt = pt.matrixTransform(svg.getScreenCTM().inverse());
+
+          // 可读显示
+          const x = +svgPt.x.toFixed(2);
+          const y = +svgPt.y.toFixed(2);
+          coordBox.textContent = `坐标：cx=${x}, cy=${y}`;
+          console.log('SVG 坐标 ->', { cx: x, cy: y });
+
+          // 3) 在该处添加一个热点点位和文字
+          const xmlns = 'http://www.w3.org/2000/svg';
+          const g = document.createElementNS(xmlns, 'g');
+          g.setAttribute('class', 'point');
+          g.setAttribute('data-id', `P-${Date.now()}`);
+          g.setAttribute('data-label', `点 (${x}, ${y})`);
+
+          const circle = document.createElementNS(xmlns, 'circle');
+          circle.setAttribute('class', 'hotspot');
+          circle.setAttribute('cx', x);
+          circle.setAttribute('cy', y);
+          circle.setAttribute('r', 10);
+
+          const label = document.createElementNS(xmlns, 'text');
+          label.setAttribute('class', 'hotspot-label');
+          label.setAttribute('x', x + 16); // 文本稍微偏右
+          label.setAttribute('y', y);
+          label.textContent = `(${x}, ${y})`;
+
+          g.appendChild(circle);
+          g.appendChild(label);
+          svg.appendChild(g);
+        }, { passive: true });
+
+        // 4) 补充：如果你的 map.svg 没有 viewBox，建议在源文件里加上，保证缩放时等比
+        // 例如：<svg viewBox="0 0 800 600" ...>
+        // 否则仅仅改宽高时，坐标系可能不是等比缩放。
+      })
+      .catch(err => {
+        container.textContent = 'SVG 加载失败：' + err.message;
+        console.error(err);
+      });
+  </script>
+</body>
+</html>
